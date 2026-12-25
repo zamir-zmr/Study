@@ -1,4 +1,4 @@
-const LIVE_MODEL = 'models/gemini-4-live';
+const MODELS = ['models/gemini-4-live', 'models/gemini-live-1']; // second is tried if the first fails
 const PROMPT = `You are a cheerful host of an animal sound guessing game for a small child. Speak simple English, one or two short sentences. Messages in [brackets] come from the app, not the child. Never say the animal's name before it is guessed. When the child guesses, call report_answer, then praise a right answer or gently correct a wrong one with a playful hint.`;
 let ws, micCtx, outCtx, stream, nextAt = 0;
 const send = o => ws?.readyState === 1 && ws.send(JSON.stringify(o));
@@ -36,12 +36,34 @@ function stop(message) {
   $('start').hidden = false;
 }
 function onMessage(m) {
-  if (m.setupComplete) { live.ready = true; listen(); play(); live.round(); }
+  if (m.setupComplete) { live.ready = true; $('msg').textContent = 'Speak now! I am listening.'; listen(); play(); live.round(); }
   for (const p of m.serverContent?.modelTurn?.parts || []) if (p.inlineData) speak(p.inlineData.data);
   for (const c of m.toolCall?.functionCalls || []) {
     if (c.args.isCorrect && !solved) win();
     send({ toolResponse: { functionResponses: [{ id: c.id, name: c.name, response: { ok: true } }] } });
   }
+}
+async function connect(n) {
+  $('msg').textContent = 'Connecting… please wait.';
+    const r = await fetch('/api/token', { method: 'POST' });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`token ${r.status}: ${data.detail || data.error || 'no detail'}`);
+    const { token } = data;
+    const sock = ws = new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${token}`);
+    sock.binaryType = 'arraybuffer';
+    sock.onopen = () => send({ setup: {
+      model: MODELS[n],
+      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 2000 } }, generationConfig: { responseModalities: ['AUDIO'] },
+      systemInstruction: { parts: [{ text: PROMPT }] },
+      tools: [{ functionDeclarations: [{ name: 'report_answer', description: "Record the child's guess",
+        parameters: { type: 'OBJECT', properties: { isCorrect: { type: 'BOOLEAN' } }, required: ['isCorrect'] } }] }]
+    } });
+    sock.onmessage = e => onMessage(JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)));
+    sock.onclose = e => {
+      if (ws !== sock) return;
+      if (!live.ready && n + 1 < MODELS.length) return connect(n + 1).catch(x => stop(`Voice error: ${x.message}`));
+      stop(`Voice stopped (${e.code} ${e.reason || 'no reason'}). Tap Start, or tap a picture.`);
+    };
 }
 async function startLive() {
   $('start').hidden = true;
@@ -49,19 +71,7 @@ async function startLive() {
     micCtx = new AudioContext({ sampleRate: 16000 }); outCtx = new AudioContext();
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     await Promise.race([Promise.all([micCtx.resume(), outCtx.resume()]), new Promise((_, no) => setTimeout(() => no(new Error('tap')), 800))]);
-    const r = await fetch('/api/token', { method: 'POST' });
-    if (!r.ok) throw new Error('token');
-    const { token } = await r.json();
-    const sock = ws = new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${token}`);
-    sock.binaryType = 'arraybuffer';
-    sock.onopen = () => send({ setup: {
-      model: LIVE_MODEL, generationConfig: { responseModalities: ['AUDIO'] },
-      systemInstruction: { parts: [{ text: PROMPT }] },
-      tools: [{ functionDeclarations: [{ name: 'report_answer', description: "Record the child's guess",
-        parameters: { type: 'OBJECT', properties: { isCorrect: { type: 'BOOLEAN' } }, required: ['isCorrect'] } }] }]
-    } });
-    sock.onmessage = e => onMessage(JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)));
-    sock.onclose = e => ws === sock && stop(`Voice stopped (${e.code} ${e.reason || 'no reason'}). Tap Start, or tap a picture.`);
+    await connect(0);
   } catch (e) {
     stop(e.name === 'NotAllowedError' ? 'Ask a grown-up to allow the microphone, then tap Start.' : e.message === 'tap' ? 'Tap Start to talk.' : `Voice error: ${e.message}. Tap a picture to play.`);
   }
