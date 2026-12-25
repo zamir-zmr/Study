@@ -12,7 +12,14 @@ button,input{font:inherit;font-weight:800;font-size:1.25rem;min-height:60px;bord
 button{background:#ffd23f;box-shadow:0 5px #0003;cursor:pointer}
 button:active{transform:translateY(4px);box-shadow:none}
 button:focus-visible,input:focus-visible{outline:4px solid #153a4a}
-select{font:inherit;font-weight:800;min-height:48px;border:0;border-radius:20px;background:#fff;color:inherit;padding:0 16px}
+header h1{font-size:1.35rem;margin-right:auto}
+header{gap:10px}
+#menu{position:relative}
+#keyBtn{list-style:none;cursor:pointer;background:#ffd23f;border-radius:16px;padding:8px 14px;font-weight:800;font-size:1.2rem}
+#keyBtn::-webkit-details-marker{display:none}
+#keys{position:absolute;right:0;top:110%;z-index:5;width:240px;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px;background:#fff;border-radius:18px;box-shadow:0 8px 20px #0004}
+#keys button{min-height:44px;font-size:1rem;background:#eef8fd}
+#keys button.on{background:#ffd23f}
 #mic{background:#ff8fab}
 .listening{animation:wave .9s infinite}
 #choices{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
