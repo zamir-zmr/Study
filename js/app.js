@@ -40,13 +40,14 @@ function next() {
   i = (i + 1 + Math.floor(Math.random() * (ANIMALS.length - 1))) % ANIMALS.length;
   round(); play();
 }
-function finish(right) {
+const saidName = text => ANIMALS.find(a => ALIASES[a.id].some(w => text.toLowerCase().includes(w)))?.name;
+function finish(right, said) {
   solved = true;
   const a = ANIMALS[i];
   $('face').textContent = a.emoji;
   $('next').hidden = false;
   if (right) win();
-  $('msg').textContent = right ? `शाबाश! सही जवाब, यह ${a.name} है।` : `गलत जवाब। यह ${a.name} की आवाज़ थी।`;
+  $('msg').textContent = right ? `शाबाश! सही जवाब, यह ${a.name} है।` : `नहीं, यह ${said ? said + ' नहीं, ' : ''}${a.name} की आवाज़ है।`;
   let tries = 0;
   const wait = () => {
     const talking = window.speechSynthesis?.speaking || live.talking?.();
@@ -58,7 +59,7 @@ async function check(text) {
   if (busy || solved || !text.trim()) return;
   if (live.ready) {
     const { isCorrect } = localCheck(text);
-    finish(isCorrect);
+    finish(isCorrect, saidName(text));
     return live.tell(`बच्चे ने "${text}" चुना। जवाब ${isCorrect ? 'सही' : 'गलत'} है, जानवर ${ANIMALS[i].name} था। हिंदी में बताओ। कोई tool मत चलाओ।`);
   }
   busy = true; audio.pause(); bounce(false);
@@ -74,7 +75,7 @@ async function check(text) {
     } catch {}
   }
   busy = false;
-  finish(out.isCorrect);
+  finish(out.isCorrect, saidName(text));
   say($('msg').textContent);
 }
 function win() {

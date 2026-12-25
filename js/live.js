@@ -1,10 +1,11 @@
 const MODELS = ['models/gemini-4-live', 'models/gemini-live-1']; // second is tried if the first fails
-const PROMPT = `RESPOND IN HINDI. YOU MUST RESPOND UNMISTAKABLY IN HINDI. Never speak English, even if the child says an English word.
-तुम छोटे बच्चे के लिए जानवरों की आवाज़ पहचानने वाले खेल के खुशमिज़ाज मेज़बान हो। हमेशा सिर्फ़ आसान हिंदी में, एक-दो छोटे वाक्य बोलो। [कोष्ठक] वाले संदेश ऐप भेजता है, बच्चा नहीं। जवाब से पहले जानवर का नाम मत बताओ। बच्चा जवाब दे तो report_answer चलाओ, फिर बताओ कि जवाब सही है या गलत और जानवर का नाम बताओ। अगला सवाल खुद मत पूछो, ऐप अगली आवाज़ चलाएगा।`;
+const PROMPT = `RESPOND IN HINDI. YOU MUST RESPOND UNMISTAKABLY IN HINDI.
+तुम छोटे बच्चे के आवाज़ पहचानने वाले खेल के मेज़बान हो। [कोष्ठक] वाले संदेश ऐप के हैं, बच्चे के नहीं। तुम्हें नहीं पता कि कौन-सी आवाज़ बजी है। सवाल पूछकर चुप हो जाओ और बच्चे के बोलने का इंतज़ार करो। खुद कभी जवाब मत दो, अंदाज़ा मत लगाओ। बच्चा जानवर का नाम बोले तभी report_answer चलाओ, वही नाम भेजो जो बच्चे ने बोला। tool का नतीजा आने पर ही बताओ: सही हो तो शाबाशी दो; गलत हो तो प्यार से समझाओ, जैसे "नहीं, यह कुत्ते की आवाज़ नहीं, यह बिल्ली की आवाज़ है"। अगला सवाल खुद मत पूछो।`;
 let ws, micCtx, outCtx, stream, nextAt = 0;
 const send = o => ws?.readyState === 1 && ws.send(JSON.stringify(o));
 live.tell = text => send({ realtimeInput: { text: `[${text}]` } });
-live.round = () => live.tell(`छिपा जानवर ${ANIMALS[i].name} है। उसकी आवाज़ अभी बजी है। हिंदी में पूछो: ${QUESTION}`);
+let heard = false; // true only after the mic picks up a voice
+live.round = () => { heard = false; live.tell(`नई आवाज़ बजी है। सिर्फ़ पूछो: ${QUESTION} फिर रुककर बच्चे का इंतज़ार करो।`); };
 live.talking = () => !!outCtx && outCtx.currentTime < nextAt + .5;
 
 function speak(b64) {
@@ -22,8 +23,9 @@ function listen() {
   const node = micCtx.createScriptProcessor(4096, 1, 1);
   node.onaudioprocess = e => {
     // don't let the app hear its own sounds
-    if (!live.ready || !audio.paused || outCtx.currentTime < nextAt + .3) return;
+    if (!live.ready || !audio.paused || outCtx.currentTime < nextAt + .8) return;
     const f = e.inputBuffer.getChannelData(0), pcm = new Int16Array(f.length);
+    if (Math.sqrt(f.reduce((t, v) => t + v * v, 0) / f.length) > .02) heard = true;
     f.forEach((v, k) => pcm[k] = Math.max(-1, Math.min(1, v)) * 32767);
     send({ realtimeInput: { audio: { data: btoa(String.fromCharCode(...new Uint8Array(pcm.buffer))), mimeType: 'audio/pcm;rate=16000' } } });
   };
@@ -41,8 +43,13 @@ function onMessage(m) {
   if (m.setupComplete) { live.ready = true; $('msg').textContent = 'बोलिए! मैं सुन रहा हूँ।'; listen(); play(); }
   for (const p of m.serverContent?.modelTurn?.parts || []) if (p.inlineData) speak(p.inlineData.data);
   for (const c of m.toolCall?.functionCalls || []) {
-    if (!solved) finish(c.args.isCorrect);
-    send({ toolResponse: { functionResponses: [{ id: c.id, name: c.name, response: { ok: true } }] } });
+    let response = { error: 'बच्चे ने अभी जवाब नहीं दिया। कुछ मत बोलो, इंतज़ार करो।' };
+    if (heard && !solved) {
+      const said = ANIMALS.find(x => x.id === c.args.spokenAnimal), real = ANIMALS[i];
+      response = { correct: said === real, childSaid: said?.name || 'कुछ और', correctAnimal: real.name };
+      finish(said === real, said?.name);
+    }
+    send({ toolResponse: { functionResponses: [{ id: c.id, name: c.name, response }] } });
   }
 }
 async function connect(n) {
@@ -57,8 +64,8 @@ async function connect(n) {
       model: MODELS[n],
       realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 2000 } }, generationConfig: { responseModalities: ['AUDIO'] },
       systemInstruction: { parts: [{ text: PROMPT }] },
-      tools: [{ functionDeclarations: [{ name: 'report_answer', description: "Record the child's guess",
-        parameters: { type: 'OBJECT', properties: { isCorrect: { type: 'BOOLEAN' } }, required: ['isCorrect'] } }] }]
+      tools: [{ functionDeclarations: [{ name: 'report_answer', description: 'Call only after the child has spoken an animal name',
+        parameters: { type: 'OBJECT', properties: { spokenAnimal: { type: 'STRING', enum: [...ANIMALS.map(x => x.id), 'other'] } }, required: ['spokenAnimal'] } }] }]
     } });
     sock.onmessage = e => onMessage(JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)));
     sock.onclose = e => {
