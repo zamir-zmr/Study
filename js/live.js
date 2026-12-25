@@ -1,4 +1,4 @@
-const LIVE_MODEL = 'models/gemini-3.8-live';
+const LIVE_MODEL = 'models/gemini-4-live';
 const PROMPT = `You are a cheerful host of an animal sound guessing game for a small child. Speak simple English, one or two short sentences. Messages in [brackets] come from the app, not the child. Never say the animal's name before it is guessed. When the child guesses, call report_answer, then praise a right answer or gently correct a wrong one with a playful hint.`;
 let ws, micCtx, outCtx, stream, nextAt = 0;
 const send = o => ws?.readyState === 1 && ws.send(JSON.stringify(o));
@@ -61,9 +61,9 @@ async function startLive() {
         parameters: { type: 'OBJECT', properties: { isCorrect: { type: 'BOOLEAN' } }, required: ['isCorrect'] } }] }]
     } });
     sock.onmessage = e => onMessage(JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)));
-    sock.onclose = () => ws === sock && stop('Voice chat ended. Tap Start, or tap a picture.');
+    sock.onclose = e => ws === sock && stop(`Voice stopped (${e.code} ${e.reason || 'no reason'}). Tap Start, or tap a picture.`);
   } catch (e) {
-    stop(e.name === 'NotAllowedError' ? 'Ask a grown-up to allow the microphone, then tap Start.' : 'Tap Start to talk, or tap a picture.');
+    stop(e.name === 'NotAllowedError' ? 'Ask a grown-up to allow the microphone, then tap Start.' : e.message === 'tap' ? 'Tap Start to talk.' : `Voice error: ${e.message}. Tap a picture to play.`);
   }
 }
 $('start').onclick = startLive;
