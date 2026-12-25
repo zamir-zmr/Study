@@ -75,13 +75,13 @@ function next() {
   round(); play();
 }
 const saidName = text => ANIMALS.find(a => ALIASES[a.id].some(w => text.toLowerCase().includes(w)))?.name;
-function finish(right, said) {
+function finish(right, said, unknown) {
   solved = true; clearTimeout(idle);
   const a = ANIMALS[i];
   $('face').textContent = a.emoji;
   $('next').hidden = false;
   if (right) win();
-  $('msg').textContent = right ? `शाबाश! सही जवाब, यह ${a.name} है।` : `नहीं, यह ${said ? said + ' नहीं, ' : ''}${a.name} की आवाज़ है।`;
+  $('msg').textContent = unknown ? `कोई बात नहीं। यह ${a.name} की आवाज़ है।` : right ? `शाबाश! सही जवाब, यह ${a.name} है।` : `नहीं, यह ${said ? said + ' नहीं, ' : ''}${a.name} की आवाज़ है।`;
   let tries = 0;
   const wait = () => {
     const talking = window.speechSynthesis?.speaking || live.talking?.() || !audio.paused;
@@ -92,6 +92,10 @@ function finish(right, said) {
 async function check(text) {
   if (/फिर से|दोबारा|सुनाओ|सुनाई नहीं|again|repeat/i.test(text)) return play();
   if (busy || solved || !text.trim()) return;
+  if (/मालूम नहीं|पता नहीं|नहीं पता|नहीं मालूम|don't know/i.test(text)) {
+    finish(false, null, true);
+    return live.ready ? live.tell(`बच्चे को मालूम नहीं। यह ${ANIMALS[i].name} की आवाज़ है, हिंदी में समझाओ। कोई tool मत चलाओ।`) : say($('msg').textContent);
+  }
   if (live.ready) {
     const { isCorrect } = localCheck(text);
     finish(isCorrect, saidName(text) || text);
