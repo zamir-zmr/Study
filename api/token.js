@@ -1,7 +1,9 @@
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return res.status(500).json({ error: 'Server is not configured' });
+  const n = Number(req.body?.keyIndex || 1);
+  if (!Number.isInteger(n) || n < 1 || n > 10) return res.status(400).json({ error: 'Invalid key number' });
+  const key = process.env[`GEMINI_API_KEY_${n}`] || (n === 1 ? process.env.GEMINI_API_KEY : '');
+  if (!key) return res.status(500).json({ error: `GEMINI_API_KEY_${n} is not set` });
   try {
     const at = min => new Date(Date.now() + min * 60000).toISOString();
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
