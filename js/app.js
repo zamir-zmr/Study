@@ -1,7 +1,13 @@
 const USE_AI = true; // false = check answers on the device only
 const ANIMALS = [['cat','बिल्ली','🐱','म्याऊँ'],['dog','कुत्ता','🐶','भौं भौं'],['cow','गाय','🐮','माँ'],['lion','शेर','🦁','दहाड़'],['goat','बकरी','🐐','में में']]
   .map(([id,name,emoji,noise]) => ({ id, name, emoji, noise, soundPath: `/assets/sounds/${id}.mp3` }));
-const ALIASES = { cat: ['cat','बिल्ली','billi'], dog: ['dog','कुत्ता','कुत्ते','kutta'], cow: ['cow','गाय','gay','gaay'], lion: ['lion','शेर','sher'], goat: ['goat','बकरी','बकरा','bakri','bakra'] };
+const ALIASES = {
+  cat: ['cat','कैट','केट','बिल्ली','बिल्ले','बिलाव','billi'],
+  dog: ['dog','डॉग','डाग','डोग','कुत्ता','कुत्ते','कुत्ती','पपी','kutta'],
+  cow: ['cow','काउ','काऊ','गाय','गाये','गाए','गइया','गैया','गऊ','गौ','gay','gaay'],
+  lion: ['lion','लायन','लाइन','शेर','सिंह','sher'],
+  goat: ['goat','गोट','बकरी','बकरा','बकरे','bakri','bakra']
+};
 const QUESTION = 'यह किस जानवर की आवाज़ है?';
 const $ = id => document.getElementById(id);
 let keyIndex = 1;

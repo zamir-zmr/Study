@@ -3,7 +3,9 @@ const PROMPT = `RESPOND IN HINDI. YOU MUST RESPOND UNMISTAKABLY IN HINDI.
 तुम छोटे बच्चे के आवाज़ पहचानने वाले खेल के मेज़बान हो। [कोष्ठक] वाले संदेश ऐप के हैं, बच्चे के नहीं। तुम्हें नहीं पता कि कौन-सी आवाज़ बजी है। सवाल पूछकर चुप हो जाओ और बच्चे के बोलने का इंतज़ार करो। खुद कभी जवाब मत दो, अंदाज़ा मत लगाओ। बच्चा जानवर का नाम बोले तभी report_answer चलाओ, वही नाम भेजो जो बच्चे ने बोला। tool का नतीजा आने पर ही बताओ: सही हो तो शाबाशी दो; गलत हो तो प्यार से समझाओ, जैसे "नहीं, यह कुत्ते की आवाज़ नहीं, यह बिल्ली की आवाज़ है"। अगला सवाल खुद मत पूछो।
 बच्चे ने जो शब्द बोला वही दोहराओ (डॉग बोला तो "डॉग", कुत्ता बोला तो "कुत्ता"), चाहे वह कोई भी जानवर या पक्षी हो। एक अच्छे टीचर की तरह प्यार से दो-तीन छोटे वाक्यों में समझाओ कि सही जानवर कैसी आवाज़ निकालता है।
 अगर बच्चा कहे कि आवाज़ फिर से सुनाओ, दोबारा चलाओ या सुनाई नहीं दिया, तो तुरंत replay_sound चलाओ। अगर बच्चा जानवरों, पक्षियों, उनकी आवाज़ों या पढ़ाई के बारे में कुछ पूछे या बात करे, तो आसान हिंदी में छोटा जवाब दो, फिर खेल पर लौटो। दूसरे विषयों पर प्यार से खेल की ओर वापस लाओ। सवाल या बातचीत पर report_answer मत चलाओ।
-अगर बच्चा कहे "मालूम नहीं", "पता नहीं" या "आप बताओ", तो तुरंत reveal_answer चलाओ और नतीजे में आए correctAnimal को ही समझाओ। अभी बजी आवाज़ के बारे में किसी जानवर या पक्षी का नाम सिर्फ़ tool के नतीजे से लो, कभी अंदाज़ा मत लगाओ।`;
+अगर बच्चा कहे "मालूम नहीं", "पता नहीं" या "आप बताओ", तो तुरंत reveal_answer चलाओ और नतीजे में आए correctAnimal को ही समझाओ। अभी बजी आवाज़ के बारे में किसी जानवर या पक्षी का नाम सिर्फ़ tool के नतीजे से लो, कभी अंदाज़ा मत लगाओ।
+बच्चा कोई भी जानवर का नाम बोले (हिंदी या अंग्रेज़ी), पहले report_answer चलाओ; खुद सही-गलत तय मत करो। नतीजे में correct true हो तो कभी गलत मत कहो।
+बोलने का तरीका: एक अनुभवी, धैर्य वाली टीचर जैसा। साफ़, धीमी और शांत आवाज़, आसान शब्द। पहले बच्चे की कोशिश की तारीफ़ करो, फिर जवाब समझाओ और उस जानवर के बारे में एक छोटी रोचक बात बताओ। कुल दो-तीन वाक्य।`;
 let ws, micCtx, outCtx, stream, nextAt = 0;
 const send = o => ws?.readyState === 1 && ws.send(JSON.stringify(o));
 live.tell = text => send({ realtimeInput: { text: `[${text}]` } });
@@ -19,7 +21,7 @@ function speak(b64) {
   }
   const src = outCtx.createBufferSource();
   src.buffer = buf; src.connect(outCtx.destination);
-  nextAt = Math.max(nextAt, outCtx.currentTime);
+  if (nextAt < outCtx.currentTime) nextAt = outCtx.currentTime + .15; // small buffer against choppy audio
   src.start(nextAt); nextAt += buf.duration;
 }
 function listen() {
@@ -28,7 +30,7 @@ function listen() {
     // don't let the app hear its own sounds
     if (!live.ready || !audio.paused || outCtx.currentTime < nextAt + .8) return;
     const f = e.inputBuffer.getChannelData(0), pcm = new Int16Array(f.length);
-    if (Math.sqrt(f.reduce((t, v) => t + v * v, 0) / f.length) > .02) { heard = true; live.lastHeard = Date.now(); }
+    if (Math.sqrt(f.reduce((t, v) => t + v * v, 0) / f.length) > .012) { heard = true; live.lastHeard = Date.now(); }
     f.forEach((v, k) => pcm[k] = Math.max(-1, Math.min(1, v)) * 32767);
     send({ realtimeInput: { audio: { data: btoa(String.fromCharCode(...new Uint8Array(pcm.buffer))), mimeType: 'audio/pcm;rate=16000' } } });
   };
@@ -55,8 +57,10 @@ function onMessage(m) {
       finish(false, null, true);
     } else if (c.name === 'report_answer' && heard && !solved) {
       const said = ANIMALS.find(x => x.id === c.args.spokenAnimal), real = ANIMALS[i];
-      response = { correct: said === real, childSaid: c.args.spokenName, correctAnimal: real.name };
-      finish(said === real, c.args.spokenName);
+      // the app double-checks the child's word, so a wrong id from the AI can't fail a right answer
+      const right = said === real || saidName(c.args.spokenName || '') === real.name;
+      response = { correct: right, childSaid: c.args.spokenName, correctAnimal: real.name };
+      finish(right, c.args.spokenName);
     }
     send({ toolResponse: { functionResponses: [{ id: c.id, name: c.name, response }] } });
   }
@@ -75,7 +79,7 @@ async function connect(n) {
     sock.binaryType = 'arraybuffer';
     sock.onopen = () => send({ setup: {
       model: MODELS[n],
-      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 2000 } }, generationConfig: { responseModalities: ['AUDIO'] },
+      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 2000 } }, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } },
       systemInstruction: { parts: [{ text: PROMPT }] },
       tools: [{ functionDeclarations: [{ name: 'report_answer', description: 'Call only after the child has spoken an animal name',
         parameters: { type: 'OBJECT', properties: { spokenName: { type: 'STRING', description: 'The exact word the child said, in Devanagari' }, spokenAnimal: { type: 'STRING', enum: [...ANIMALS.map(x => x.id), 'other'] } }, required: ['spokenName', 'spokenAnimal'] } }, { name: 'replay_sound', description: 'Play the current animal sound again when the child asks' }, { name: 'reveal_answer', description: 'Get the correct animal when the child says they do not know' }] }]
