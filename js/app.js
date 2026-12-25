@@ -70,12 +70,13 @@ function finish(right, said) {
   $('msg').textContent = right ? `शाबाश! सही जवाब, यह ${a.name} है।` : `नहीं, यह ${said ? said + ' नहीं, ' : ''}${a.name} की आवाज़ है।`;
   let tries = 0;
   const wait = () => {
-    const talking = window.speechSynthesis?.speaking || live.talking?.();
+    const talking = window.speechSynthesis?.speaking || live.talking?.() || !audio.paused;
     if (talking && ++tries < 30) timer = setTimeout(wait, 500); else next();
   };
   clearTimeout(timer); timer = setTimeout(wait, 4000);
 }
 async function check(text) {
+  if (/फिर से|दोबारा|सुनाओ|सुनाई नहीं|again|repeat/i.test(text)) return play();
   if (busy || solved || !text.trim()) return;
   if (live.ready) {
     const { isCorrect } = localCheck(text);

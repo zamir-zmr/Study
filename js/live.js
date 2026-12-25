@@ -1,7 +1,8 @@
 const MODELS = ['models/gemini-4-live', 'models/gemini-live-1']; // second is tried if the first fails
 const PROMPT = `RESPOND IN HINDI. YOU MUST RESPOND UNMISTAKABLY IN HINDI.
 तुम छोटे बच्चे के आवाज़ पहचानने वाले खेल के मेज़बान हो। [कोष्ठक] वाले संदेश ऐप के हैं, बच्चे के नहीं। तुम्हें नहीं पता कि कौन-सी आवाज़ बजी है। सवाल पूछकर चुप हो जाओ और बच्चे के बोलने का इंतज़ार करो। खुद कभी जवाब मत दो, अंदाज़ा मत लगाओ। बच्चा जानवर का नाम बोले तभी report_answer चलाओ, वही नाम भेजो जो बच्चे ने बोला। tool का नतीजा आने पर ही बताओ: सही हो तो शाबाशी दो; गलत हो तो प्यार से समझाओ, जैसे "नहीं, यह कुत्ते की आवाज़ नहीं, यह बिल्ली की आवाज़ है"। अगला सवाल खुद मत पूछो।
-बच्चे ने जो शब्द बोला वही दोहराओ (डॉग बोला तो "डॉग", कुत्ता बोला तो "कुत्ता"), चाहे वह कोई भी जानवर या पक्षी हो। एक अच्छे टीचर की तरह प्यार से दो-तीन छोटे वाक्यों में समझाओ कि सही जानवर कैसी आवाज़ निकालता है।`;
+बच्चे ने जो शब्द बोला वही दोहराओ (डॉग बोला तो "डॉग", कुत्ता बोला तो "कुत्ता"), चाहे वह कोई भी जानवर या पक्षी हो। एक अच्छे टीचर की तरह प्यार से दो-तीन छोटे वाक्यों में समझाओ कि सही जानवर कैसी आवाज़ निकालता है।
+अगर बच्चा कहे कि आवाज़ फिर से सुनाओ, दोबारा चलाओ या सुनाई नहीं दिया, तो तुरंत replay_sound चलाओ। अगर बच्चा जानवरों, पक्षियों, उनकी आवाज़ों या पढ़ाई के बारे में कुछ पूछे या बात करे, तो आसान हिंदी में छोटा जवाब दो, फिर खेल पर लौटो। दूसरे विषयों पर प्यार से खेल की ओर वापस लाओ। सवाल या बातचीत पर report_answer मत चलाओ।`;
 let ws, micCtx, outCtx, stream, nextAt = 0;
 const send = o => ws?.readyState === 1 && ws.send(JSON.stringify(o));
 live.tell = text => send({ realtimeInput: { text: `[${text}]` } });
@@ -45,13 +46,20 @@ function onMessage(m) {
   for (const p of m.serverContent?.modelTurn?.parts || []) if (p.inlineData) speak(p.inlineData.data);
   for (const c of m.toolCall?.functionCalls || []) {
     let response = { error: 'बच्चे ने अभी जवाब नहीं दिया। कुछ मत बोलो, इंतज़ार करो।' };
-    if (heard && !solved) {
+    if (c.name === 'replay_sound') {
+      response = { ok: true, note: 'आवाज़ अब बजेगी, कुछ मत बोलो।' };
+      replayWhenQuiet();
+    } else if (heard && !solved) {
       const said = ANIMALS.find(x => x.id === c.args.spokenAnimal), real = ANIMALS[i];
       response = { correct: said === real, childSaid: c.args.spokenName, correctAnimal: real.name };
       finish(said === real, c.args.spokenName);
     }
     send({ toolResponse: { functionResponses: [{ id: c.id, name: c.name, response }] } });
   }
+}
+function replayWhenQuiet(tries = 0) {
+  if (live.talking() && tries < 20) return setTimeout(() => replayWhenQuiet(tries + 1), 300);
+  play();
 }
 async function connect(n) {
   $('msg').textContent = 'जुड़ रहा है… रुकिए।';
@@ -66,7 +74,7 @@ async function connect(n) {
       realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 2000 } }, generationConfig: { responseModalities: ['AUDIO'] },
       systemInstruction: { parts: [{ text: PROMPT }] },
       tools: [{ functionDeclarations: [{ name: 'report_answer', description: 'Call only after the child has spoken an animal name',
-        parameters: { type: 'OBJECT', properties: { spokenName: { type: 'STRING', description: 'The exact word the child said, in Devanagari' }, spokenAnimal: { type: 'STRING', enum: [...ANIMALS.map(x => x.id), 'other'] } }, required: ['spokenName', 'spokenAnimal'] } }] }]
+        parameters: { type: 'OBJECT', properties: { spokenName: { type: 'STRING', description: 'The exact word the child said, in Devanagari' }, spokenAnimal: { type: 'STRING', enum: [...ANIMALS.map(x => x.id), 'other'] } }, required: ['spokenName', 'spokenAnimal'] } }, { name: 'replay_sound', description: 'Play the current animal sound again when the child asks' }] }]
     } });
     sock.onmessage = e => onMessage(JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)));
     sock.onclose = e => {
