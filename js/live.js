@@ -5,12 +5,14 @@ const PROMPT = `RESPOND IN HINDI. YOU MUST RESPOND UNMISTAKABLY IN HINDI.
 अगर बच्चा कहे कि आवाज़ फिर से सुनाओ, दोबारा चलाओ या सुनाई नहीं दिया, तो तुरंत replay_sound चलाओ। अगर बच्चा जानवरों, पक्षियों, उनकी आवाज़ों या पढ़ाई के बारे में कुछ पूछे या बात करे, तो आसान हिंदी में छोटा जवाब दो, फिर खेल पर लौटो। दूसरे विषयों पर प्यार से खेल की ओर वापस लाओ। सवाल या बातचीत पर report_answer मत चलाओ।
 अगर बच्चा कहे "मालूम नहीं", "पता नहीं" या "आप बताओ", तो तुरंत reveal_answer चलाओ और नतीजे में आए correctAnimal को ही समझाओ। अभी बजी आवाज़ के बारे में किसी जानवर या पक्षी का नाम सिर्फ़ tool के नतीजे से लो, कभी अंदाज़ा मत लगाओ।
 बच्चा कोई भी जानवर का नाम बोले (हिंदी या अंग्रेज़ी), पहले report_answer चलाओ; खुद सही-गलत तय मत करो। नतीजे में correct true हो तो कभी गलत मत कहो।
-बोलने का तरीका: एक अनुभवी, धैर्य वाली टीचर जैसा। साफ़, धीमी और शांत आवाज़, आसान शब्द। पहले बच्चे की कोशिश की तारीफ़ करो, फिर जवाब समझाओ और उस जानवर के बारे में एक छोटी रोचक बात बताओ। कुल दो-तीन वाक्य।`;
+बोलने का तरीका: एक अनुभवी, धैर्य वाली टीचर जैसा। साफ़, धीमी और शांत आवाज़, आसान शब्द। पहले बच्चे की कोशिश की तारीफ़ करो, फिर जवाब समझाओ और उस जानवर के बारे में एक छोटी रोचक बात बताओ। कुल दो-तीन वाक्य।
+spokenName में ठीक वही शब्द भेजो जो सुनाई दिया (जैसे "गधा"), उसे सही जवाब में कभी मत बदलो। शब्द साफ़ न हो तो tool मत चलाओ, दोबारा बोलने को कहो।`;
 let ws, micCtx, outCtx, stream, nextAt = 0;
 const send = o => ws?.readyState === 1 && ws.send(JSON.stringify(o));
 live.tell = text => send({ realtimeInput: { text: `[${text}]` } });
+let transcript = '';
 let heard = false; // true only after the mic picks up a voice
-live.round = question => { heard = false; live.tell(`आवाज़ बजी है। सिर्फ़ यह पूछो: "${question}" फिर रुककर बच्चे का इंतज़ार करो।`); };
+live.round = question => { heard = false; transcript = ''; live.tell(`आवाज़ बजी है। सिर्फ़ यह पूछो: "${question}" फिर रुककर बच्चे का इंतज़ार करो।`); };
 live.talking = () => !!outCtx && outCtx.currentTime < nextAt + .5;
 
 function speak(b64) {
@@ -25,10 +27,10 @@ function speak(b64) {
   src.start(nextAt); nextAt += buf.duration;
 }
 function listen() {
-  const node = micCtx.createScriptProcessor(4096, 1, 1);
+  const node = micCtx.createScriptProcessor(2048, 1, 1);
   node.onaudioprocess = e => {
     // don't let the app hear its own sounds
-    if (!live.ready || !audio.paused || outCtx.currentTime < nextAt + .8) return;
+    if (!live.ready || !audio.paused || outCtx.currentTime < nextAt + .4) return;
     const f = e.inputBuffer.getChannelData(0), pcm = new Int16Array(f.length);
     if (Math.sqrt(f.reduce((t, v) => t + v * v, 0) / f.length) > .012) { heard = true; live.lastHeard = Date.now(); }
     f.forEach((v, k) => pcm[k] = Math.max(-1, Math.min(1, v)) * 32767);
@@ -47,23 +49,35 @@ function stop(message) {
 function onMessage(m) {
   if (m.setupComplete) { live.ready = true; $('msg').textContent = 'बोलिए! मैं सुन रहा हूँ।'; listen(); play(); }
   for (const p of m.serverContent?.modelTurn?.parts || []) if (p.inlineData) speak(p.inlineData.data);
-  for (const c of m.toolCall?.functionCalls || []) {
-    let response = { error: 'बच्चे ने अभी जवाब नहीं दिया। कुछ मत बोलो, इंतज़ार करो।' };
-    if (c.name === 'replay_sound') {
-      response = { ok: true, note: 'आवाज़ अब बजेगी, कुछ मत बोलो।' };
-      replayWhenQuiet();
-    } else if (c.name === 'reveal_answer' && heard && !solved) {
-      response = { childDoesNotKnow: true, correctAnimal: ANIMALS[i].name };
+  transcript += m.serverContent?.inputTranscription?.text || '';
+  // wait a moment so the transcript of the child's words can arrive
+  for (const c of m.toolCall?.functionCalls || []) setTimeout(() => answerTool(c), c.name === 'report_answer' ? 800 : 0);
+}
+// only the child's actual words decide right or wrong, never the AI's opinion
+function judge(word, heardText, realName) {
+  const readable = /[a-z\u0900-\u097F]/i.test(heardText);
+  return saidName(word) === realName && (!readable || saidName(heardText) === realName);
+}
+function answerTool(c) {
+  let response = { error: 'जवाब साफ़ सुनाई नहीं दिया। बच्चे से प्यार से दोबारा बोलने को कहो।' };
+  if (c.name === 'replay_sound') {
+    response = { ok: true, note: 'आवाज़ अब बजेगी, कुछ मत बोलो।' };
+    replayWhenQuiet();
+  } else if (heard && !solved) {
+    const real = ANIMALS[i];
+    if (c.name === 'reveal_answer') {
+      response = { childDoesNotKnow: true, correctAnimal: real.name };
       finish(false, null, true);
-    } else if (c.name === 'report_answer' && heard && !solved) {
-      const said = ANIMALS.find(x => x.id === c.args.spokenAnimal), real = ANIMALS[i];
-      // the app double-checks the child's word, so a wrong id from the AI can't fail a right answer
-      const right = said === real || saidName(c.args.spokenName || '') === real.name;
-      response = { correct: right, childSaid: c.args.spokenName, correctAnimal: real.name };
-      finish(right, c.args.spokenName);
+    } else {
+      const word = c.args.spokenName || '', right = judge(word, transcript, real.name);
+      // show the child's word as the transcript heard it, if it disagrees with the AI
+      const said = !right && saidName(word) === real.name ? transcript.trim() : word;
+      response = { correct: right, childSaid: said, correctAnimal: real.name };
+      finish(right, said);
+      $('msg').textContent = `आपने कहा: "${said}"। ${$('msg').textContent}`;
     }
-    send({ toolResponse: { functionResponses: [{ id: c.id, name: c.name, response }] } });
   }
+  send({ toolResponse: { functionResponses: [{ id: c.id, name: c.name, response }] } });
 }
 function replayWhenQuiet(tries = 0) {
   if (live.talking() && tries < 20) return setTimeout(() => replayWhenQuiet(tries + 1), 300);
@@ -79,10 +93,11 @@ async function connect(n) {
     sock.binaryType = 'arraybuffer';
     sock.onopen = () => send({ setup: {
       model: MODELS[n],
-      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 2000 } }, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } },
+      inputAudioTranscription: {},
+      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 1500, prefixPaddingMs: 300 } }, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } },
       systemInstruction: { parts: [{ text: PROMPT }] },
       tools: [{ functionDeclarations: [{ name: 'report_answer', description: 'Call only after the child has spoken an animal name',
-        parameters: { type: 'OBJECT', properties: { spokenName: { type: 'STRING', description: 'The exact word the child said, in Devanagari' }, spokenAnimal: { type: 'STRING', enum: [...ANIMALS.map(x => x.id), 'other'] } }, required: ['spokenName', 'spokenAnimal'] } }, { name: 'replay_sound', description: 'Play the current animal sound again when the child asks' }, { name: 'reveal_answer', description: 'Get the correct animal when the child says they do not know' }] }]
+        parameters: { type: 'OBJECT', properties: { spokenName: { type: 'STRING', description: 'The exact word the child said, in Devanagari' } }, required: ['spokenName'] } }, { name: 'replay_sound', description: 'Play the current animal sound again when the child asks' }, { name: 'reveal_answer', description: 'Get the correct animal when the child says they do not know' }] }]
     } });
     sock.onmessage = e => onMessage(JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)));
     sock.onclose = e => {
@@ -95,7 +110,7 @@ async function startLive() {
   $('start').hidden = true;
   try {
     micCtx = new AudioContext({ sampleRate: 16000 }); outCtx = new AudioContext();
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     await Promise.race([Promise.all([micCtx.resume(), outCtx.resume()]), new Promise((_, no) => setTimeout(() => no(new Error('tap')), 800))]);
     await connect(0);
   } catch (e) {
