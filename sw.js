@@ -1,4 +1,4 @@
-const CACHE = 'animals-v15'; // bump after every change
+const CACHE = 'animals-v16'; // bump after every change
 const FILES = ['/', '/index.html', '/css/styles.css', '/js/app.js', '/js/live.js', '/js/pwa.js', '/manifest.json',
   '/assets/icons/icon-192.png', '/assets/icons/icon-512.png',
   ...['cat','dog','cow','lion','goat'].map(a => `/assets/sounds/${a}.mp3`)];
