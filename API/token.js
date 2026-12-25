@@ -10,11 +10,11 @@ export default async function handler(req, res) {
       body: JSON.stringify({ uses: 1, expireTime: at(10), newSessionExpireTime: at(1) }),
       signal: AbortSignal.timeout(8000)
     });
-    if (!r.ok) throw new Error(`Token ${r.status}`);
+    if (!r.ok) throw new Error(`Google ${r.status} ${(await r.json().catch(() => ({}))).error?.message || ''}`);
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({ token: (await r.json()).name });
   } catch (e) {
     console.error(e.message);
-    res.status(502).json({ error: 'Voice is unavailable' });
+    res.status(502).json({ error: 'Voice is unavailable', detail: e.message.slice(0, 200) });
   }
 }
