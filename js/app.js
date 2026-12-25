@@ -1,6 +1,8 @@
 const USE_AI = true; // false = check answers on the device only
-const ANIMALS = [['cat','Cat','🐱','Meow'],['dog','Dog','🐶','Woof woof'],['cow','Cow','🐮','Moo'],['lion','Lion','🦁','Roar'],['duck','Duck','🦆','Quack quack']]
+const ANIMALS = [['cat','बिल्ली','🐱','म्याऊँ'],['dog','कुत्ता','🐶','भौं भौं'],['cow','गाय','🐮','माँ'],['lion','शेर','🦁','दहाड़'],['duck','बत्तख','🦆','क्वैक क्वैक']]
   .map(([id,name,emoji,noise]) => ({ id, name, emoji, noise, soundPath: `/assets/sounds/${id}.mp3` }));
+const ALIASES = { cat: ['cat','बिल्ली','billi'], dog: ['dog','कुत्ता','कुत्ते','kutta'], cow: ['cow','गाय','gay','gaay'], lion: ['lion','शेर','sher'], duck: ['duck','बत्तख','बतख','batakh'] };
+const QUESTION = 'यह किस जानवर की आवाज़ है?';
 const $ = id => document.getElementById(id);
 const audio = new Audio(), blobs = {};
 const live = { ready: false };
@@ -14,53 +16,69 @@ function say(text, force) {
   if ((live.ready && !force) || !('speechSynthesis' in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'en-US'; u.pitch = 1.3; u.rate = .9;
+  u.lang = 'hi-IN'; u.pitch = 1.3; u.rate = .9;
   speechSynthesis.speak(u);
 }
 const bounce = on => $('stage').classList.toggle('playing', on);
 function play() {
   rec?.abort(); speechSynthesis?.cancel();
   const a = ANIMALS[i];
-  const fallback = () => { bounce(false); say(a.noise, true); };
-  audio.onended = () => bounce(false);
+  const ask = () => { if (!solved) live.ready ? live.round() : say(QUESTION); };
+  const fallback = () => { bounce(false); say(a.noise, true); setTimeout(ask, 1500); };
+  audio.onended = () => { bounce(false); ask(); };
   audio.src = blobs[a.id] || a.soundPath;
   bounce(true);
   audio.play().catch(fallback);
 }
 function localCheck(text) {
-  const right = text.toLowerCase().split(/\W+/).includes(ANIMALS[i].id);
-  return { isCorrect: right, encouragement: right ? 'Yay! You got it!' : 'Good try!', hint: right ? '' : 'Listen to the sound once more.' };
+  const words = text.toLowerCase().split(/[\s,.!?।]+/);
+  return { isCorrect: ALIASES[ANIMALS[i].id].some(w => words.includes(w)) };
+}
+let timer;
+function next() {
+  clearTimeout(timer);
+  i = (i + 1 + Math.floor(Math.random() * (ANIMALS.length - 1))) % ANIMALS.length;
+  round(); play();
+}
+function finish(right) {
+  solved = true;
+  const a = ANIMALS[i];
+  $('face').textContent = a.emoji;
+  $('next').hidden = false;
+  if (right) win();
+  $('msg').textContent = right ? `शाबाश! सही जवाब, यह ${a.name} है।` : `गलत जवाब। यह ${a.name} की आवाज़ थी।`;
+  let tries = 0;
+  const wait = () => {
+    const talking = window.speechSynthesis?.speaking || live.talking?.();
+    if (talking && ++tries < 30) timer = setTimeout(wait, 500); else next();
+  };
+  clearTimeout(timer); timer = setTimeout(wait, 4000);
 }
 async function check(text) {
   if (busy || solved || !text.trim()) return;
   if (live.ready) {
-    const out = localCheck(text);
-    $('msg').textContent = out.encouragement;
-    if (out.isCorrect) win();
-    return live.tell(`The child tapped "${text}". That is ${out.isCorrect ? 'correct' : 'wrong'}. Respond without calling any tool.`);
+    const { isCorrect } = localCheck(text);
+    finish(isCorrect);
+    return live.tell(`बच्चे ने "${text}" चुना। जवाब ${isCorrect ? 'सही' : 'गलत'} है, जानवर ${ANIMALS[i].name} था। हिंदी में बताओ। कोई tool मत चलाओ।`);
   }
   busy = true; audio.pause(); bounce(false);
-  $('msg').textContent = 'Thinking… 🤔';
+  $('msg').textContent = 'सोच रहा हूँ… 🤔';
   let out = localCheck(text);
   // exact matches need no AI call
   if (USE_AI && !out.isCorrect && navigator.onLine) {
     try {
       const r = await fetch('/api/gemini', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expectedAnimal: ANIMALS[i].id, spokenText: text.slice(0, 100), language: 'en-US' }),
+        body: JSON.stringify({ expectedAnimal: ANIMALS[i].id, spokenText: text.slice(0, 100), language: 'hi-IN' }),
         signal: AbortSignal.timeout(10000) });
       if (r.ok) out = await r.json();
     } catch {}
   }
-  const line = `${out.encouragement} ${out.isCorrect ? '' : out.hint}`;
-  $('msg').textContent = line; say(line);
-  if (out.isCorrect) win();
   busy = false;
+  finish(out.isCorrect);
+  say($('msg').textContent);
 }
 function win() {
-  solved = true;
   $('stars').textContent = ++stars;
-  $('face').textContent = ANIMALS[i].emoji;
-  $('next').hidden = false;
   for (let n = 0; n < 24; n++) {
     const s = document.createElement('span');
     s.className = 'confetti'; s.textContent = n % 2 ? '⭐' : '🎉';
@@ -71,19 +89,19 @@ function win() {
 }
 function round() {
   solved = false; $('face').textContent = '❓'; $('next').hidden = true;
-  $('msg').textContent = 'Who makes this sound?';
+  $('msg').textContent = QUESTION;
 }
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 $('mic').onclick = () => {
-  if (live.ready) return $('msg').textContent = 'I am listening. Just speak!';
+  if (live.ready) return $('msg').textContent = 'मैं सुन रहा हूँ, बोलिए!';
   if (rec) return rec.stop();
-  if (!SR) return $('msg').textContent = 'No microphone here. Tap a picture!';
+  if (!SR) return $('msg').textContent = 'यहाँ माइक नहीं है। चित्र दबाइए!';
   audio.pause(); bounce(false); speechSynthesis?.cancel();
-  rec = new SR(); rec.lang = 'en-US';
+  rec = new SR(); rec.lang = 'hi-IN';
   rec.onresult = e => check(e.results[0][0].transcript);
-  rec.onerror = () => $('msg').textContent = "I didn't hear you. Try again or tap a picture.";
+  rec.onerror = () => $('msg').textContent = 'सुनाई नहीं दिया। फिर बोलिए या चित्र दबाइए।';
   rec.onend = () => { $('mic').classList.remove('listening'); rec = null; };
-  $('mic').classList.add('listening'); $('msg').textContent = 'Listening…';
+  $('mic').classList.add('listening'); $('msg').textContent = 'सुन रहा हूँ…';
   rec.start();
 };
 ANIMALS.forEach(a => {
@@ -93,6 +111,6 @@ ANIMALS.forEach(a => {
   $('choices').append(b);
 });
 $('play').onclick = play;
-$('next').onclick = () => { if (busy) return; i = (i + 1 + Math.floor(Math.random() * (ANIMALS.length - 1))) % ANIMALS.length; round(); play(); if (live.ready) live.round(); };
+$('next').onclick = () => { if (!busy) next(); };
 $('typed').onkeydown = e => { if (e.key === 'Enter') { check(e.target.value); e.target.value = ''; } };
 round();
