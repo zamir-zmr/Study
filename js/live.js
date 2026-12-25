@@ -63,7 +63,7 @@ function replayWhenQuiet(tries = 0) {
 }
 async function connect(n) {
   $('msg').textContent = 'जुड़ रहा है… रुकिए।';
-    const r = await fetch('/api/token', { method: 'POST' });
+    const r = await fetch('/api/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keyIndex: Number($('key').value) }) });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`token ${r.status}: ${data.detail || data.error || 'no detail'}`);
     const { token } = data;

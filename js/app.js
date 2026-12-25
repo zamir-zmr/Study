@@ -4,6 +4,11 @@ const ANIMALS = [['cat','बिल्ली','🐱','म्याऊँ'],['dog'
 const ALIASES = { cat: ['cat','बिल्ली','billi'], dog: ['dog','कुत्ता','कुत्ते','kutta'], cow: ['cow','गाय','gay','gaay'], lion: ['lion','शेर','sher'], goat: ['goat','बकरी','बकरा','bakri','bakra'] };
 const QUESTION = 'यह किस जानवर की आवाज़ है?';
 const $ = id => document.getElementById(id);
+for (let n = 1; n <= 10; n++) $('key').add(new Option(`Gemini ${n}`, n));
+try { $('key').value = localStorage.getItem('geminiKey') || '1'; } catch {}
+if (!$('key').value) $('key').value = '1';
+// reload so the voice session restarts with the chosen key
+$('key').onchange = () => { try { localStorage.setItem('geminiKey', $('key').value); location.reload(); } catch {} };
 const audio = new Audio(), blobs = {};
 const live = { ready: false };
 let i = Math.floor(Math.random() * ANIMALS.length), stars = 0, busy = false, solved = false, rec = null;
@@ -90,7 +95,7 @@ async function check(text) {
   if (USE_AI && !out.isCorrect && navigator.onLine) {
     try {
       const r = await fetch('/api/gemini', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expectedAnimal: ANIMALS[i].id, spokenText: text.slice(0, 100), language: 'hi-IN' }),
+        body: JSON.stringify({ expectedAnimal: ANIMALS[i].id, spokenText: text.slice(0, 100), language: 'hi-IN', keyIndex: Number($('key').value) }),
         signal: AbortSignal.timeout(10000) });
       if (r.ok) out = await r.json();
     } catch {}
