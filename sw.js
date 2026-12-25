@@ -1,5 +1,5 @@
-const CACHE = 'animals-v1'; // bump after every change
-const FILES = ['/', '/index.html', '/css/styles.css', '/js/app.js', '/js/pwa.js', '/manifest.json',
+const CACHE = 'animals-v2'; // bump after every change
+const FILES = ['/', '/index.html', '/css/styles.css', '/js/app.js', '/js/live.js', '/js/pwa.js', '/manifest.json',
   '/assets/icons/icon-192.png', '/assets/icons/icon-512.png',
   ...['cat','dog','cow','lion','duck'].map(a => `/assets/sounds/${a}.mp3`)];
 self.addEventListener('install', e => e.waitUntil(
