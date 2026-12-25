@@ -1,11 +1,12 @@
 const MODELS = ['models/gemini-4-live', 'models/gemini-live-1']; // second is tried if the first fails
 const PROMPT = `RESPOND IN HINDI. YOU MUST RESPOND UNMISTAKABLY IN HINDI.
-तुम छोटे बच्चे के आवाज़ पहचानने वाले खेल के मेज़बान हो। [कोष्ठक] वाले संदेश ऐप के हैं, बच्चे के नहीं। तुम्हें नहीं पता कि कौन-सी आवाज़ बजी है। सवाल पूछकर चुप हो जाओ और बच्चे के बोलने का इंतज़ार करो। खुद कभी जवाब मत दो, अंदाज़ा मत लगाओ। बच्चा जानवर का नाम बोले तभी report_answer चलाओ, वही नाम भेजो जो बच्चे ने बोला। tool का नतीजा आने पर ही बताओ: सही हो तो शाबाशी दो; गलत हो तो प्यार से समझाओ, जैसे "नहीं, यह कुत्ते की आवाज़ नहीं, यह बिल्ली की आवाज़ है"। अगला सवाल खुद मत पूछो।`;
+तुम छोटे बच्चे के आवाज़ पहचानने वाले खेल के मेज़बान हो। [कोष्ठक] वाले संदेश ऐप के हैं, बच्चे के नहीं। तुम्हें नहीं पता कि कौन-सी आवाज़ बजी है। सवाल पूछकर चुप हो जाओ और बच्चे के बोलने का इंतज़ार करो। खुद कभी जवाब मत दो, अंदाज़ा मत लगाओ। बच्चा जानवर का नाम बोले तभी report_answer चलाओ, वही नाम भेजो जो बच्चे ने बोला। tool का नतीजा आने पर ही बताओ: सही हो तो शाबाशी दो; गलत हो तो प्यार से समझाओ, जैसे "नहीं, यह कुत्ते की आवाज़ नहीं, यह बिल्ली की आवाज़ है"। अगला सवाल खुद मत पूछो।
+बच्चे ने जो शब्द बोला वही दोहराओ (डॉग बोला तो "डॉग", कुत्ता बोला तो "कुत्ता"), चाहे वह कोई भी जानवर या पक्षी हो। एक अच्छे टीचर की तरह प्यार से दो-तीन छोटे वाक्यों में समझाओ कि सही जानवर कैसी आवाज़ निकालता है।`;
 let ws, micCtx, outCtx, stream, nextAt = 0;
 const send = o => ws?.readyState === 1 && ws.send(JSON.stringify(o));
 live.tell = text => send({ realtimeInput: { text: `[${text}]` } });
 let heard = false; // true only after the mic picks up a voice
-live.round = () => { heard = false; live.tell(`नई आवाज़ बजी है। सिर्फ़ पूछो: ${QUESTION} फिर रुककर बच्चे का इंतज़ार करो।`); };
+live.round = question => { heard = false; live.tell(`आवाज़ बजी है। सिर्फ़ यह पूछो: "${question}" फिर रुककर बच्चे का इंतज़ार करो।`); };
 live.talking = () => !!outCtx && outCtx.currentTime < nextAt + .5;
 
 function speak(b64) {
@@ -25,7 +26,7 @@ function listen() {
     // don't let the app hear its own sounds
     if (!live.ready || !audio.paused || outCtx.currentTime < nextAt + .8) return;
     const f = e.inputBuffer.getChannelData(0), pcm = new Int16Array(f.length);
-    if (Math.sqrt(f.reduce((t, v) => t + v * v, 0) / f.length) > .02) heard = true;
+    if (Math.sqrt(f.reduce((t, v) => t + v * v, 0) / f.length) > .02) { heard = true; live.lastHeard = Date.now(); }
     f.forEach((v, k) => pcm[k] = Math.max(-1, Math.min(1, v)) * 32767);
     send({ realtimeInput: { audio: { data: btoa(String.fromCharCode(...new Uint8Array(pcm.buffer))), mimeType: 'audio/pcm;rate=16000' } } });
   };
@@ -46,8 +47,8 @@ function onMessage(m) {
     let response = { error: 'बच्चे ने अभी जवाब नहीं दिया। कुछ मत बोलो, इंतज़ार करो।' };
     if (heard && !solved) {
       const said = ANIMALS.find(x => x.id === c.args.spokenAnimal), real = ANIMALS[i];
-      response = { correct: said === real, childSaid: said?.name || 'कुछ और', correctAnimal: real.name };
-      finish(said === real, said?.name);
+      response = { correct: said === real, childSaid: c.args.spokenName, correctAnimal: real.name };
+      finish(said === real, c.args.spokenName);
     }
     send({ toolResponse: { functionResponses: [{ id: c.id, name: c.name, response }] } });
   }
@@ -65,7 +66,7 @@ async function connect(n) {
       realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 2000 } }, generationConfig: { responseModalities: ['AUDIO'] },
       systemInstruction: { parts: [{ text: PROMPT }] },
       tools: [{ functionDeclarations: [{ name: 'report_answer', description: 'Call only after the child has spoken an animal name',
-        parameters: { type: 'OBJECT', properties: { spokenAnimal: { type: 'STRING', enum: [...ANIMALS.map(x => x.id), 'other'] } }, required: ['spokenAnimal'] } }] }]
+        parameters: { type: 'OBJECT', properties: { spokenName: { type: 'STRING', description: 'The exact word the child said, in Devanagari' }, spokenAnimal: { type: 'STRING', enum: [...ANIMALS.map(x => x.id), 'other'] } }, required: ['spokenName', 'spokenAnimal'] } }] }]
     } });
     sock.onmessage = e => onMessage(JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)));
     sock.onclose = e => {

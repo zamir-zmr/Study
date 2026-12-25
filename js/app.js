@@ -21,9 +21,16 @@ function say(text, force) {
 }
 const bounce = on => $('stage').classList.toggle('playing', on);
 function play() {
+  clearTimeout(idle);
   rec?.abort(); speechSynthesis?.cancel();
   const a = ANIMALS[i];
-  const ask = () => { if (!solved) live.ready ? live.round() : say(QUESTION); };
+  const ask = () => {
+    if (solved) return;
+    const question = late ? 'आपने अभी तक जवाब नहीं दिया। ध्यान से सुनो, यह किसकी आवाज़ है?' : QUESTION;
+    late = false; $('msg').textContent = question;
+    live.ready ? live.round(question) : say(question);
+    waitForAnswer();
+  };
   const fallback = () => { bounce(false); say(a.noise, true); setTimeout(ask, 1500); };
   audio.onended = () => { bounce(false); ask(); };
   audio.src = blobs[a.id] || a.soundPath;
@@ -34,15 +41,28 @@ function localCheck(text) {
   const words = text.toLowerCase().split(/[\s,.!?।]+/);
   return { isCorrect: ALIASES[ANIMALS[i].id].some(w => words.includes(w)) };
 }
-let timer;
+let timer, idle, late = false, reminders = 0;
+// after 10 quiet seconds, replay the sound and ask again (3 times at most)
+function waitForAnswer() {
+  clearTimeout(idle);
+  let quiet = 0;
+  const tick = () => {
+    if (solved || reminders >= 3) return;
+    const active = !audio.paused || window.speechSynthesis?.speaking || live.talking?.() || busy || rec || Date.now() - (live.lastHeard || 0) < 4000;
+    quiet = active ? 0 : quiet + 1;
+    if (quiet < 10) return idle = setTimeout(tick, 1000);
+    late = true; reminders++; play();
+  };
+  idle = setTimeout(tick, 1000);
+}
 function next() {
-  clearTimeout(timer);
+  clearTimeout(timer); late = false; reminders = 0;
   i = (i + 1 + Math.floor(Math.random() * (ANIMALS.length - 1))) % ANIMALS.length;
   round(); play();
 }
 const saidName = text => ANIMALS.find(a => ALIASES[a.id].some(w => text.toLowerCase().includes(w)))?.name;
 function finish(right, said) {
-  solved = true;
+  solved = true; clearTimeout(idle);
   const a = ANIMALS[i];
   $('face').textContent = a.emoji;
   $('next').hidden = false;
@@ -59,7 +79,7 @@ async function check(text) {
   if (busy || solved || !text.trim()) return;
   if (live.ready) {
     const { isCorrect } = localCheck(text);
-    finish(isCorrect, saidName(text));
+    finish(isCorrect, saidName(text) || text);
     return live.tell(`बच्चे ने "${text}" चुना। जवाब ${isCorrect ? 'सही' : 'गलत'} है, जानवर ${ANIMALS[i].name} था। हिंदी में बताओ। कोई tool मत चलाओ।`);
   }
   busy = true; audio.pause(); bounce(false);
@@ -75,7 +95,7 @@ async function check(text) {
     } catch {}
   }
   busy = false;
-  finish(out.isCorrect, saidName(text));
+  finish(out.isCorrect, saidName(text) || text);
   say($('msg').textContent);
 }
 function win() {
