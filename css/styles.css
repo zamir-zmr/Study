@@ -12,6 +12,7 @@ button,input{font:inherit;font-weight:800;font-size:1.25rem;min-height:60px;bord
 button{background:#ffd23f;box-shadow:0 5px #0003;cursor:pointer}
 button:active{transform:translateY(4px);box-shadow:none}
 button:focus-visible,input:focus-visible{outline:4px solid #153a4a}
+select{font:inherit;font-weight:800;min-height:48px;border:0;border-radius:20px;background:#fff;color:inherit;padding:0 16px}
 #mic{background:#ff8fab}
 .listening{animation:wave .9s infinite}
 #choices{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
