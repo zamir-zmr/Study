@@ -1,0 +1,20 @@
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return res.status(500).json({ error: 'Server is not configured' });
+  try {
+    const at = min => new Date(Date.now() + min * 60000).toISOString();
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ uses: 1, expireTime: at(10), newSessionExpireTime: at(1) }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!r.ok) throw new Error(`Token ${r.status}`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ token: (await r.json()).name });
+  } catch (e) {
+    console.error(e.message);
+    res.status(502).json({ error: 'Voice is unavailable' });
+  }
+}
